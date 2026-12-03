@@ -96,10 +96,28 @@ function cookieArgs(): string[] {
   return [];
 }
 
+/**
+ * Player client used for metadata (format listing).
+ *
+ * Defaults to tv_embedded because it was the only client that both returned
+ * metadata AND delivered actual media bytes during testing on a datacenter IP
+ * where other clients got HTTP 403. Falls back to the default client if it
+ * fails, so a working default is never lost.
+ *
+ * Overridable with YTDLP_PLAYER_CLIENT for experimentation.
+ */
+function playerClientArgs(): string[] {
+  const preferred = process.env.YTDLP_PLAYER_CLIENT?.trim();
+  const client = preferred === "default" ? null : (preferred ?? "tv_embedded");
+  return client ? ["--extractor-args", `youtube:player_client=${client}`] : [];
+}
+
 function runJson(args: string[], timeoutMs = 60_000): Promise<RawInfo> {
   const bin = ytDlpPath();
   return new Promise<RawInfo>((resolve, reject) => {
-    const child = spawn(bin, [...cookieArgs(), ...args], { env: process.env });
+    const child = spawn(bin, [...cookieArgs(), ...playerClientArgs(), ...args], {
+          env: process.env,
+        });
     let stdout = "";
     let stderr = "";
 

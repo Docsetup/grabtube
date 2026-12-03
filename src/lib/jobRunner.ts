@@ -82,11 +82,24 @@ export type BuildArgsInput = {
  * Order matters: the default (no override) is the most capable, so it goes
  * first and the fallbacks are only used once the default has failed.
  */
+/**
+ * Ordered by what actually worked during testing on a datacenter IP where
+ * YouTube was returning 403 on the media streams:
+ *
+ *   tv_embedded  → metadata OK, and the DOWNLOAD SUCCEEDED (252 KB verified,
+ *                  plus an 81 MB 720p merge with audio)
+ *   android_vr   → metadata OK, but download 403
+ *   mweb / ios / web_embedded → "No video formats found"
+ *   null (default) → metadata OK
+ *
+ * So tv_embedded goes first: it is the only client that reliably yields bytes.
+ */
 const PLAYER_CLIENT_FALLBACKS: Array<string | null> = [
+  "tv_embedded",
   null,
   "android_vr",
-  "tv_embedded",
   "mweb",
+  "tv",
   "web_embedded",
 ];
 
