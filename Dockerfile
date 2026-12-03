@@ -25,7 +25,12 @@ WORKDIR /app
 # so this stage deliberately does NOT use --omit=dev.
 # postinstall downloads the standalone yt-dlp binary here.
 FROM base AS deps
-COPY package.json package-lock.json scripts ./scripts/
+# NOTE: files and directories must be COPYed separately. Writing
+# `COPY package.json package-lock.json scripts ./scripts/` sends all three INTO
+# the scripts/ directory, leaving no lockfile at the root — which made
+# `npm ci` fail with EUSAGE on Render.
+COPY package.json package-lock.json ./
+COPY scripts ./scripts/
 RUN npm ci
 
 # ---- build ----
@@ -42,7 +47,8 @@ RUN npm run build
 
 # ---- production-only dependencies (no build tooling) ----
 FROM base AS prod-deps
-COPY package.json package-lock.json scripts ./scripts/
+COPY package.json package-lock.json ./
+COPY scripts ./scripts/
 RUN npm ci --omit=dev
 
 # ---- runtime ----
@@ -67,6 +73,6 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
   CMD curl -fsS http://127.0.0.1:3000/api/health || exit 1
 
-# Push the schema on boot, then serve. Safe to run repeatedly: drizzle-kit push
-# is idempotent when the table already matches the schema.
-CMD ["sh", "-c", "npx drizzle-kit push --force || true; npm start"]
+# Create the schema on boot, then serve. scripts/init-db.js only needs `pg`
+# (a runtime dependency) and is idempotent.
+CMD ["sh", "-c", "node scripts/init-db.js; npm start"]
