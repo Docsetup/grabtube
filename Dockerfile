@@ -1,78 +1,53 @@
-# GrabTube — production image
-#
-# Designed for free long-running hosts (Hugging Face Spaces, Koyeb, Render, a
-# VPS). NOT suitable for serverless (Vercel/Netlify/Lambda): the app spawns
-# child processes that run for minutes and writes to local disk.
-#
-# No Python is installed: scripts/postinstall.js downloads a self-contained
-# yt-dlp (PyInstaller build, ~41 MB) that bundles its own interpreter. This is
-# what makes the image work on bare Node hosts that have no Python.
-#
-# Build:  docker build -t grabtube .
-# Run:    docker compose up -d
+FROM node:20-slim
 
-FROM node:20-slim AS base
+# GrabTube — single-stage production image.
+#
+# Deliberately simple: earlier multi-stage versions failed on Render.
+#   - `npm ci --omit=dev` failed there (works locally), so this build installs
+#     everything once and reuses it. The larger image is fine on Render's free
+#     disk; reliability matters more than size here.
+#   - bin/yt-dlp-standalone is COMMITTED, so the build never downloads from
+#     GitHub. scripts/postinstall.js sees it already exists and does nothing.
+#
+# NOT for serverless (Vercel/Netlify/Lambda): this app spawns child processes
+# that run for minutes and writes to local disk.
 
-# curl is needed by the HEALTHCHECK below.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# ---- full install (build tooling included) ----
-# `next build` needs typescript, postcss and tailwind, which are devDependencies,
-# so this stage deliberately does NOT use --omit=dev.
-# postinstall downloads the standalone yt-dlp binary here.
-FROM base AS deps
-# NOTE: files and directories must be COPYed separately. Writing
-# `COPY package.json package-lock.json scripts ./scripts/` sends all three INTO
-# the scripts/ directory, leaving no lockfile at the root — which made
-# `npm ci` fail with EUSAGE on Render.
+# Files and directories must be COPYed separately — combining them into one
+# COPY with a directory destination sends the files INTO that directory.
 COPY package.json package-lock.json ./
 COPY scripts ./scripts/
-RUN npm ci
+COPY bin ./bin/
 
-# ---- build ----
-FROM base AS build
-COPY --from=deps /app/node_modules ./node_modules
-COPY --from=deps /app/bin ./bin
-COPY package.json package-lock.json tsconfig.json next.config.ts postcss.config.mjs eslint.config.mjs ./
-COPY src ./src
-COPY bin/yt-dlp ./bin/yt-dlp
-# A throwaway DATABASE_URL: the pool only connects at runtime, but the module
-# throws at import time if the variable is missing.
-ENV DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build
-RUN npm run build
+# ci for reproducibility, install as a fallback if the lockfile ever drifts.
+RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund
 
-# ---- production-only dependencies (no build tooling) ----
-FROM base AS prod-deps
-COPY package.json package-lock.json ./
-COPY scripts ./scripts/
-RUN npm ci --omit=dev
+# Application source (see .dockerignore for what is excluded).
+COPY . .
 
-# ---- runtime ----
-FROM base AS runner
+# src/db/index.ts validates this at import time; the real value comes from the
+# host's environment at runtime.
+ENV DATABASE_URL=postgresql://placeholder:placeholder@127.0.0.1:5432/placeholder
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV DOWNLOAD_ROOT=/data/downloads
 
-COPY --from=prod-deps /app/node_modules ./node_modules
-COPY --from=prod-deps /app/bin ./bin
-COPY --from=build /app/.next ./.next
-COPY package.json next.config.ts drizzle.config.ts ./
-COPY src/db ./src/db
-COPY .env.example README.md ./
+RUN npm run build
 
 # Writable volume for finished media, so files survive container restarts.
-VOLUME ["/data"]
 RUN mkdir -p /data/downloads
+VOLUME ["/data"]
 
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
   CMD curl -fsS http://127.0.0.1:3000/api/health || exit 1
 
-# Create the schema on boot, then serve. scripts/init-db.js only needs `pg`
-# (a runtime dependency) and is idempotent.
+# Create the schema on boot (needs only `pg`, retries for Neon auto-suspend),
+# then serve. Idempotent, safe on every start.
 CMD ["sh", "-c", "node scripts/init-db.js; npm start"]

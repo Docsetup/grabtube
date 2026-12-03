@@ -19,9 +19,8 @@ out/
 *.log
 npm-debug.log*
 
-# downloaded at install time by scripts/postinstall.js (41 MB, no Python needed)
-bin/yt-dlp-standalone
-bin/yt-dlp-standalone.exe
+# standalone yt-dlp is COMMITTED so Docker builds never depend on a GitHub
+# download (which failed on Render). postinstall skips if it already exists.
 
 # runtime tunnel URL
 .tunnel-url

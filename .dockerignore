@@ -1,0 +1,12 @@
+# Keep the Docker build context small and the image clean.
+node_modules
+.next
+.data
+.git
+.tunnel-url
+npm-debug.log*
+*.tsbuildinfo
+grabtube-source.zip
+Dockerfile
+docker-compose.yml
+render.yaml
