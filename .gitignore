@@ -1,0 +1,27 @@
+# dependencies
+node_modules/
+
+# build output
+.next/
+out/
+*.tsbuildinfo
+
+# runtime media files (finished downloads)
+.data/
+
+# env
+.env
+.env.local
+.env*.local
+
+# misc
+.DS_Store
+*.log
+npm-debug.log*
+
+# downloaded at install time by scripts/postinstall.js (41 MB, no Python needed)
+bin/yt-dlp-standalone
+bin/yt-dlp-standalone.exe
+
+# runtime tunnel URL
+.tunnel-url

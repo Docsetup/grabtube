@@ -1,0 +1,60 @@
+# One-command local/production stack: app + PostgreSQL + persistent media volume.
+#
+#   cp .env.example .env      (set DATABASE_URL as below)
+#   docker compose up -d
+#   → http://localhost:3000
+#
+# The schema is pushed on startup via the "migrate" service.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: grabtube
+      POSTGRES_PASSWORD: grabtube
+      POSTGRES_DB: grabtube
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U grabtube -d grabtube"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Applies the Drizzle schema, then exits. Runs before the app starts.
+  migrate:
+    build: .
+    restart: "no"
+    command: sh -c "npx drizzle-kit push --force"
+    environment:
+      DATABASE_URL: postgresql://grabtube:grabtube@db:5432/grabtube
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://grabtube:grabtube@db:5432/grabtube
+      DOWNLOAD_ROOT: /data/downloads
+      # Uncomment to get past YouTube's IP throttling on cloud hosts:
+      # YTDLP_COOKIES_FILE: /run/secrets/cookies.txt
+      YTDLP_COOKIES_FILE: ""
+    volumes:
+      # Finished files persist across restarts and rebuilds.
+      - media:/data
+      # Mount your exported cookies.txt here and uncomment above:
+      # - ./secrets/cookies.txt:/run/secrets/cookies.txt:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+  media:

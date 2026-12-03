@@ -1,0 +1,34 @@
+# Render Blueprint — one-click deployment (Docker, no Python needed on the host).
+#
+# After pushing this repo to GitHub:
+#   1. https://dashboard.render.com/select-repo?type=web
+#   2. pick this repo — Render reads this file and provisions everything
+#   3. paste your DATABASE_URL secret when prompted
+#
+# Get a free Postgres connection string at https://neon.com (~60s, no card).
+
+services:
+  - type: web
+    name: grabtube
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false # paste your Neon connection string here
+      - key: DOWNLOAD_ROOT
+        value: /data/downloads
+      # Optional: mount a cookies.txt and set this to get past YouTube's
+      # "confirm you're not a bot" / 403 throttling on datacenter IPs.
+      - key: YTDLP_COOKIES_FILE
+        sync: false
+
+# Free plan realities (verified limits — see README):
+#   - sleeps after 15 min without traffic
+#     → keep it awake with a free cron ping to /api/keepalive
+#   - 512 MB RAM (this app measured ~113 MB idle)
+#   - ephemeral disk on the native runtime; using Docker + a /data volume
+#     keeps files across restarts
